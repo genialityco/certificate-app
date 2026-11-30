@@ -12,7 +12,7 @@ import {
 import {
   fetchEmailConfig,
   fetchEventEmailRecipients,
-  fetchRenderData,
+  fetchRenderGroup,
   sendAttendeeEmail,
 } from '@/services/api/certificateAdminService'
 
@@ -59,15 +59,19 @@ async function emailAttendeeCertificate(
   attendeeId: string,
   mode: CertificateEmailMode = 'manual',
 ): Promise<CertificateEmailResult> {
-  const data = await fetchRenderData(attendeeId)
-  if (!data.attendee.attended) {
+  const group = await fetchRenderGroup(attendeeId)
+  const item = group.items.find((i) => i.attendee._id === attendeeId)
+  if (!item?.attendee.attended) {
     return { status: 'skipped', reason: 'El asistente no está habilitado para el certificado' }
   }
-  if (!data.member?.properties.email) {
+  if (!group.member?.properties.email) {
     return { status: 'skipped', reason: 'El miembro no tiene un correo válido' }
   }
-  const pdf = await renderCertificatePdf(data.certificate, data.values)
-  return sendAttendeeEmail(attendeeId, data.attendee.memberId, pdf, mode)
+  // Con varios certificados (uno por trabajo) o registro pendiente el correo
+  // va sin adjunto: la persona los descarga desde el enlace
+  const attach = group.items.length === 1 && !group.needsRegistration
+  const pdf = attach ? await renderCertificatePdf(group.certificate, item.values) : null
+  return sendAttendeeEmail(attendeeId, item.attendee.memberId, pdf, mode)
 }
 
 const batches = new Map<string, Promise<void>>()

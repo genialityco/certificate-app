@@ -144,6 +144,8 @@ export interface RenderData {
   // El miembro no tiene documento (o tiene uno de relleno): la landing del
   // correo lo pide antes de descargar
   missingIdNumber?: boolean
+  // Se cargó sin cuenta ni documento: completa el registro en /descarga/:id
+  needsRegistration?: boolean
   attendee: {
     _id: string
     eventId: string
@@ -165,6 +167,48 @@ export interface RenderData {
   }
   values: Record<string, string>
 }
+
+// Todos los certificados de una persona en un evento (ej. uno por trabajo).
+// El diseño va una sola vez; cada item trae sus valores.
+export interface RenderGroup {
+  // Se cargó sin cuenta ni documento: completa el registro antes de descargar
+  needsRegistration?: boolean
+  missingIdNumber?: boolean
+  member: RenderData['member']
+  event: RenderData['event']
+  certificate: RenderData['certificate']
+  registration: { specialties: string[]; consentLabel: string } | null
+  items: {
+    attendee: RenderData['attendee'] & { certificateKey?: string }
+    values: Record<string, string>
+  }[]
+}
+
+export interface RegistrationPayload {
+  fullName: string
+  idNumber: string
+  phone: string
+  country: string
+  specialty: string
+  dataTreatmentConsent: boolean
+}
+
+export type RegistrationResult = RenderGroup & {
+  accountCreated: boolean
+  // Correo con el que entra a la app (enmascarado si se unió a otra cuenta)
+  loginEmail: string
+  mergedAttendeeId?: string
+}
+
+// Arma el RenderData de un item para reutilizar render y descarga
+export const groupItemData = (group: RenderGroup, index: number): RenderData => ({
+  missingIdNumber: group.missingIdNumber,
+  attendee: group.items[index].attendee,
+  member: group.member,
+  event: group.event,
+  certificate: group.certificate,
+  values: group.items[index].values,
+})
 
 export type PublicSearchResult =
   | { status: 'ambiguous'; count: number; message: string }

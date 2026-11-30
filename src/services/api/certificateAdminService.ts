@@ -14,7 +14,10 @@ import {
   type MemberDoc,
   type Paginated,
   type PublicSearchResult,
+  type RegistrationPayload,
+  type RegistrationResult,
   type RenderData,
+  type RenderGroup,
 } from '@/features/certificates/types'
 
 import api from './api'
@@ -182,13 +185,14 @@ export const fetchEventEmailRecipients = async (
 export const sendAttendeeEmail = async (
   attendeeId: string,
   memberId: string,
-  pdf: Blob,
+  // null: el correo va sin adjunto (varios certificados o datos por completar)
+  pdf: Blob | null,
   mode: CertificateEmailMode,
 ) => {
   const form = new FormData()
   form.append('memberId', memberId)
   form.append('mode', mode)
-  form.append('certificate', pdf, 'Certificado.pdf')
+  if (pdf) form.append('certificate', pdf, 'Certificado.pdf')
   const { data } = await api.post(`${BASE}/attendees/${attendeeId}/email`, form, {
     headers: { ...adminAuthorization(), 'Content-Type': 'multipart/form-data' },
   })
@@ -199,7 +203,28 @@ export const sendAttendeeEmail = async (
 
 export const completeIdNumber = async (attendeeId: string, idNumber: string) => {
   const { data } = await api.put(`${BASE}/public/attendees/${attendeeId}/id-number`, { idNumber })
-  return data.data as RenderData
+  return data.data as RenderGroup
+}
+
+export const registerAttendee = async (attendeeId: string, payload: RegistrationPayload) => {
+  const { data } = await api.put(`${BASE}/public/attendees/${attendeeId}/registration`, payload)
+  return data.data as RegistrationResult
+}
+
+// Todos los certificados de la persona en el evento (ej. uno por trabajo)
+export const fetchRenderGroup = async (attendeeId: string) => {
+  const { data } = await api.get(`${BASE}/public/render-group/${attendeeId}`)
+  return data.data as RenderGroup
+}
+
+export const fetchLegacyRenderGroup = async (
+  eventOrCertificateId: string,
+  userOrMemberId: string,
+) => {
+  const { data } = await api.get(
+    `${BASE}/public/render-group/${eventOrCertificateId}/${userOrMemberId}`,
+  )
+  return data.data as RenderGroup
 }
 
 export const publicSearch = async (organizationId: string, q: string) => {

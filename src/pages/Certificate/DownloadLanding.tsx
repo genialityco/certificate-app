@@ -1,62 +1,65 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { FormEvent, useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
 
-import { Alert, Button, Card, Image, Loader, Stack, Text, TextInput, Title } from '@mantine/core'
-import { IconDownload, IconId } from '@tabler/icons-react'
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Loader,
+  Select,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from '@mantine/core'
+import { IconId, IconUserPlus } from '@tabler/icons-react'
 
 import { formatEventName, formatPersonName } from '@/features/admin/format'
-import { downloadAttendeeCertificate } from '@/features/certificates/download'
-import { renderCertificateToCanvas } from '@/features/certificates/renderCertificate'
-import { type RenderData } from '@/features/certificates/types'
-import { completeIdNumber, fetchRenderData } from '@/services/api/certificateAdminService'
+import { CertificateGroupView } from '@/features/certificates/CertificateGroupView'
+import { type RegistrationResult, type RenderGroup } from '@/features/certificates/types'
+import {
+  completeIdNumber,
+  fetchRenderGroup,
+  registerAttendee,
+} from '@/services/api/certificateAdminService'
 import { palette } from '@/styles/palette'
 import notification from '@/utils/notification'
 
 const errorMessage = (err: unknown, fallback: string) =>
   (err as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback
 
+const cleanId = (value: string) => value.replace(/[.\s,-]/g, '')
+
 // Página a la que lleva el enlace del correo: /descarga/:attendeeId
-// Si a la persona le falta el documento, lo pide antes de dejarla descargar.
+// - Quien se cargó sin cuenta completa el registro de la organización.
+// - A quien le falta el documento lo escribe antes de descargar.
+// - Si tiene varios certificados en el evento (uno por trabajo) se listan todos.
 export function DownloadLanding() {
   const { attendeeId } = useParams()
-  const [data, setData] = useState<RenderData | null>(null)
-  const [preview, setPreview] = useState<string | null>(null)
+  const navigate = useNavigate()
+  const [group, setGroup] = useState<RenderGroup | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [downloading, setDownloading] = useState(false)
-
-  const show = useCallback(async (result: RenderData) => {
-    setData(result)
-    if (result.missingIdNumber) return
-    const canvas = document.createElement('canvas')
-    await renderCertificateToCanvas(
-      canvas,
-      result.certificate.elements,
-      result.certificate.size,
-      result.values,
-    )
-    setPreview(canvas.toDataURL('image/png'))
-  }, [])
+  const [registered, setRegistered] = useState<RegistrationResult | null>(null)
 
   useEffect(() => {
     if (!attendeeId) return
-    fetchRenderData(attendeeId)
-      .then(show)
+    fetchRenderGroup(attendeeId)
+      .then(setGroup)
       .catch((err) => setError(errorMessage(err, 'No encontramos este certificado')))
-  }, [attendeeId, show])
+  }, [attendeeId])
 
-  const download = async () => {
-    if (!data || data.missingIdNumber) return
-    setDownloading(true)
-    try {
-      await downloadAttendeeCertificate(data, { count: true })
-    } catch {
-      notification.error({ message: 'No se pudo descargar el certificado' })
-    } finally {
-      setDownloading(false)
+  const onRegistered = (result: RegistrationResult) => {
+    setRegistered(result)
+    setGroup(result)
+    // Si sus certificados pasaron a la cuenta que ya tenía, el enlace cambia
+    if (result.mergedAttendeeId && result.mergedAttendeeId !== attendeeId) {
+      navigate(`/descarga/${result.mergedAttendeeId}`, { replace: true })
     }
   }
 
-  const name = formatPersonName(data?.values.fullName)
+  const name = formatPersonName(group?.member?.properties.fullName)
+  const ready = group && !group.needsRegistration && !group.missingIdNumber
 
   return (
     <Stack
@@ -74,41 +77,185 @@ export function DownloadLanding() {
       <Title order={2} ta="center">
         {name ? `Hola, ${name}` : 'Descarga tu certificado'}
       </Title>
-      {data?.event?.name && (
+      {group?.event?.name && (
         <Text c="dimmed" ta="center">
-          {formatEventName(data.event.name)}
+          {formatEventName(group.event.name)}
         </Text>
       )}
       {error && <Alert color="red">{error}</Alert>}
-      {!error && !data && <Loader color="brand" size="lg" />}
+      {!error && !group && <Loader color="brand" size="lg" />}
 
-      {data?.missingIdNumber && attendeeId && (
-        <IdNumberForm attendeeId={attendeeId} onCompleted={show} />
+      {group?.needsRegistration && attendeeId && (
+        <RegistrationForm attendeeId={attendeeId} group={group} onCompleted={onRegistered} />
+      )}
+      {group && !group.needsRegistration && group.missingIdNumber && attendeeId && (
+        <IdNumberForm attendeeId={attendeeId} onCompleted={setGroup} />
       )}
 
-      {data && !data.missingIdNumber && !preview && <Loader color="brand" size="lg" />}
-      {preview && (
-        <>
-          <Button
-            color="brand"
-            size="md"
-            leftSection={<IconDownload size={18} />}
-            onClick={download}
-            loading={downloading}
-          >
-            Descargar certificado
-          </Button>
-          <Image
-            src={preview}
-            alt="Certificado"
-            maw={1000}
-            w="100%"
-            radius="md"
-            style={{ boxShadow: '0 10px 30px rgba(0,0,0,0.15)' }}
-          />
-        </>
+      {registered && (
+        <Alert color="green" maw={640} w="100%" title="¡Registro completo!">
+          {registered.accountCreated ? (
+            <>
+              Ya puedes entrar a la app de ACHO con tu correo <b>{registered.loginEmail}</b> y tu
+              número de identificación como contraseña. Allí también verás tus certificados.
+            </>
+          ) : (
+            <>
+              Tus certificados quedaron en tu cuenta de ACHO ({registered.loginEmail}). Entra a la
+              app con ese correo para verlos.
+            </>
+          )}
+        </Alert>
       )}
+      {ready && <CertificateGroupView group={group} count />}
     </Stack>
+  )
+}
+
+function RegistrationForm({
+  attendeeId,
+  group,
+  onCompleted,
+}: {
+  attendeeId: string
+  group: RenderGroup
+  onCompleted: (data: RegistrationResult) => void
+}) {
+  const props = group.member?.properties ?? {}
+  const [fullName, setFullName] = useState(props.fullName ?? '')
+  const [idNumber, setIdNumber] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [phone, setPhone] = useState(props.phone ?? '')
+  const [country, setCountry] = useState(props.country || 'Colombia')
+  const [specialty, setSpecialty] = useState<string | null>(props.specialty || null)
+  const [consent, setConsent] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const mismatch = Boolean(confirm) && cleanId(confirm) !== cleanId(idNumber)
+  const specialties = group.registration?.specialties ?? []
+  const count = group.items.length
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (cleanId(idNumber).length < 6) {
+      setError('Escribe tu número de identificación completo (mínimo 6 caracteres)')
+      return
+    }
+    if (mismatch || !specialty || !consent) return
+    setSaving(true)
+    setError(null)
+    try {
+      onCompleted(
+        await registerAttendee(attendeeId, {
+          fullName: fullName.trim(),
+          idNumber: cleanId(idNumber),
+          phone: phone.trim(),
+          country: country.trim(),
+          specialty,
+          dataTreatmentConsent: consent,
+        }),
+      )
+      notification.success({ message: 'Registro completo. Ya puedes descargar tu certificado.' })
+    } catch (err) {
+      setError(errorMessage(err, 'No se pudo completar tu registro'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card withBorder radius="md" padding="lg" w="100%" maw={480}>
+      <form onSubmit={submit}>
+        <Stack gap="sm">
+          <Stack gap={4} align="center">
+            <IconUserPlus size={36} color={palette.primary} />
+            <Text fw={700} ta="center">
+              Completa tu registro en ACHO
+            </Text>
+            <Text size="sm" c="dimmed" ta="center">
+              {count > 1 ? `Tus ${count} certificados están listos.` : 'Tu certificado está listo.'}{' '}
+              Para descargarlo completa estos datos. Con tu correo y tu número de identificación
+              podrás entrar a la app de ACHO.
+            </Text>
+          </Stack>
+          <TextInput label="Correo electrónico" value={props.email ?? ''} disabled />
+          <TextInput
+            label="Nombre completo"
+            description="Así aparecerá en tu certificado"
+            value={fullName}
+            onChange={(e) => setFullName(e.currentTarget.value)}
+            required
+          />
+          <TextInput
+            label="Número de identificación"
+            description="Será tu contraseña para entrar a la app"
+            value={idNumber}
+            onChange={(e) => setIdNumber(e.currentTarget.value)}
+            autoComplete="off"
+            required
+          />
+          <TextInput
+            label="Confirma tu número de identificación"
+            value={confirm}
+            onChange={(e) => setConfirm(e.currentTarget.value)}
+            autoComplete="off"
+            error={mismatch ? 'Los números no coinciden' : undefined}
+            required
+          />
+          <TextInput
+            label="Teléfono"
+            value={phone}
+            onChange={(e) => setPhone(e.currentTarget.value)}
+            inputMode="tel"
+            required
+          />
+          <TextInput
+            label="País"
+            value={country}
+            onChange={(e) => setCountry(e.currentTarget.value)}
+            required
+          />
+          {specialties.length ? (
+            <Select
+              label="Especialidad"
+              data={specialties}
+              value={specialty}
+              onChange={setSpecialty}
+              searchable
+              required
+              comboboxProps={{ withinPortal: true }}
+            />
+          ) : (
+            <TextInput
+              label="Especialidad"
+              value={specialty ?? ''}
+              onChange={(e) => setSpecialty(e.currentTarget.value)}
+              required
+            />
+          )}
+          <Checkbox
+            checked={consent}
+            onChange={(e) => setConsent(e.currentTarget.checked)}
+            label={
+              <Text size="xs">
+                {group.registration?.consentLabel ||
+                  'Autorizo a ACHO para el tratamiento de mis datos personales.'}
+              </Text>
+            }
+          />
+          {error && <Alert color="red">{error}</Alert>}
+          <Button
+            type="submit"
+            color="brand"
+            loading={saving}
+            disabled={!fullName || !idNumber || !confirm || mismatch || !specialty || !consent}
+          >
+            Registrarme y ver mi certificado
+          </Button>
+        </Stack>
+      </form>
+    </Card>
   )
 }
 
@@ -117,19 +264,18 @@ function IdNumberForm({
   onCompleted,
 }: {
   attendeeId: string
-  onCompleted: (data: RenderData) => void
+  onCompleted: (data: RenderGroup) => void
 }) {
   const [idNumber, setIdNumber] = useState('')
   const [confirm, setConfirm] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const clean = (value: string) => value.replace(/[.\s,-]/g, '')
-  const mismatch = Boolean(confirm) && clean(confirm) !== clean(idNumber)
+  const mismatch = Boolean(confirm) && cleanId(confirm) !== cleanId(idNumber)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (clean(idNumber).length < 5) {
+    if (cleanId(idNumber).length < 5) {
       setError('Escribe tu número de identificación completo')
       return
     }

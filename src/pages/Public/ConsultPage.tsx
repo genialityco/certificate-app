@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 
 import {
   Alert,
@@ -19,7 +19,7 @@ import { IconAlertCircle, IconCertificate, IconDownload, IconSearch } from '@tab
 import { ListPager, usePagedList } from '@/features/admin/ListPager'
 import { downloadAttendeeCertificate } from '@/features/certificates/download'
 import { type MemberCertificate, type PublicSearchResult } from '@/features/certificates/types'
-import { publicSearch } from '@/services/api/certificateAdminService'
+import { fetchRenderData, publicSearch } from '@/services/api/certificateAdminService'
 import { fetchOrganizationById } from '@/services/api/organizationService'
 import { palette } from '@/styles/palette'
 import notification from '@/utils/notification'
@@ -37,6 +37,7 @@ const EMPTY: MemberCertificate[] = []
 
 export function ConsultPage() {
   const { organizationId } = useParams()
+  const navigate = useNavigate()
   const [organizationName, setOrganizationName] = useState('')
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
@@ -77,7 +78,13 @@ export function ConsultPage() {
   const download = async (attendeeId: string) => {
     setDownloading(attendeeId)
     try {
-      await downloadAttendeeCertificate(attendeeId, { count: true })
+      const data = await fetchRenderData(attendeeId)
+      // Quien se cargó sin registrarse completa sus datos antes de descargar
+      if (data.needsRegistration) {
+        navigate(`/descarga/${attendeeId}`)
+        return
+      }
+      await downloadAttendeeCertificate(data, { count: true })
       setResult((prev) =>
         prev?.status === 'found'
           ? {
@@ -216,6 +223,14 @@ export function ConsultPage() {
                           <Table.Tr key={cert._id}>
                             <Table.Td>
                               <Text fw={600}>{cert.event?.name}</Text>
+                              {cert.properties?.workTitle && (
+                                <Text size="sm">
+                                  {cert.properties.workNumber
+                                    ? `Trabajo ${cert.properties.workNumber}: `
+                                    : ''}
+                                  {cert.properties.workTitle}
+                                </Text>
+                              )}
                               {cert.certificationHours && (
                                 <Text size="xs" c="dimmed">
                                   {cert.certificationHours} horas
