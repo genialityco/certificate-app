@@ -15,10 +15,13 @@ import {
   Loader,
   Menu,
   Modal,
+  SegmentedControl,
+  Select,
   Stack,
   Switch,
   Text,
   TextInput,
+  Textarea,
   Tooltip,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
@@ -34,7 +37,7 @@ import {
 
 import { AdminPage } from '@/features/admin/AdminLayout'
 import { EventNameLink } from '@/features/admin/format'
-import { EmailBlocksEditor } from '@/features/certificates/email/EmailBlocksEditor'
+import { EmailBlocksEditor, ImageUrlInput } from '@/features/certificates/email/EmailBlocksEditor'
 import {
   certificateEmailError,
   emailCertificatesAutomatically,
@@ -49,7 +52,9 @@ import {
 } from '@/features/certificates/types'
 import {
   fetchEmailConfig,
+  fetchEventAttendees,
   fetchEventOverview,
+  fetchRenderGroup,
   previewEmail,
   saveEmailSettings,
   sendTestEmail,
@@ -73,7 +78,9 @@ function EventEmailEditor({
   const [settings, setSettings] = useState<CertificateEmailSettings | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null)
+  const [preview, setPreview] = useState<{ subject: string; html: string; source?: string } | null>(
+    null,
+  )
   const [testOpen, setTestOpen] = useState(false)
   const [sendScope, setSendScope] = useState<'pending' | 'all' | null>(null)
   const sendingBatch = useCertificateEmailBatch(eventId)
@@ -281,6 +288,13 @@ function EventEmailEditor({
                   disabled={!settings.enabled}
                   onChange={(e) => set('autoSend', e.currentTarget.checked)}
                 />
+                <Switch
+                  color="brand"
+                  label="Trato de usted"
+                  description="El saludo y las variables {{certificatesLabel}} e {{instructions}} se escriben de usted"
+                  checked={Boolean(settings.formal)}
+                  onChange={(e) => set('formal', e.currentTarget.checked)}
+                />
                 <Group gap="xs" mt={4}>
                   <Badge variant="light" color="gray">
                     {config.stats.total} con certificado
@@ -417,21 +431,49 @@ function EventEmailEditor({
             <Card withBorder radius="md" padding="lg">
               <Group justify="space-between" mb="sm">
                 <Text fw={700}>Estructura y contenido</Text>
-                {config.defaultBody && (
-                  <Button
-                    variant="light"
-                    color="brand"
+                <Group gap="xs">
+                  <SegmentedControl
                     size="xs"
-                    onClick={() => setSettings({ ...settings, ...config.defaultBody })}
-                  >
-                    Usar plantilla para PDF adjunto
-                  </Button>
-                )}
+                    data={[
+                      { value: 'blocks', label: 'Bloques' },
+                      { value: 'html', label: 'HTML' },
+                    ]}
+                    value={settings.mode ?? 'blocks'}
+                    onChange={(value) => {
+                      if (value === 'blocks') return set('mode', 'blocks')
+                      // Al pasar a HTML se parte del correo actual con las variables sin reemplazar
+                      setSettings({
+                        ...settings,
+                        mode: 'html',
+                        html: settings.html?.trim() ? settings.html : preview?.source ?? '',
+                      })
+                    }}
+                  />
+                  {config.defaultBody && settings.mode !== 'html' && (
+                    <Button
+                      variant="light"
+                      color="brand"
+                      size="xs"
+                      onClick={() => setSettings({ ...settings, ...config.defaultBody })}
+                    >
+                      Usar plantilla para PDF adjunto
+                    </Button>
+                  )}
+                </Group>
               </Group>
-              <EmailBlocksEditor
-                blocks={settings.blocks}
-                onChange={(blocks) => set('blocks', blocks)}
-              />
+              {settings.mode === 'html' ? (
+                <HtmlEmailEditor
+                  html={settings.html ?? ''}
+                  plainText={settings.plainText ?? ''}
+                  onChange={(patch) => setSettings({ ...settings, ...patch })}
+                  onRegenerate={() => preview?.source && set('html', preview.source)}
+                />
+              ) : (
+                <EmailBlocksEditor
+                  blocks={settings.blocks}
+                  onChange={(blocks) => set('blocks', blocks)}
+                />
+              )}
             </Card>
           </Stack>
         </Grid.Col>
@@ -550,16 +592,67 @@ function TestEmailModal({
 }) {
   const [to, setTo] = useState('')
   const [sending, setSending] = useState(false)
+  const [attendeeId, setAttendeeId] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [debouncedSearch] = useDebouncedValue(search, 300)
+  const [options, setOptions] = useState<{ value: string; label: string }[]>([])
+  const [searching, setSearching] = useState(false)
+
+  useEffect(() => {
+    if (!opened) return
+    let active = true
+    setSearching(true)
+    fetchEventAttendees(eventId, { q: debouncedSearch.trim() || undefined, page: 1, limit: 20 })
+      .then((result) => {
+        if (!active) return
+        setOptions((current) => {
+          // Conserva la opción elegida aunque no esté en la búsqueda actual
+          const selected = current.find((o) => o.value === attendeeId)
+          const next = result.items.map((a) => {
+            const name = a.member?.properties?.fullName || 'Sin nombre'
+            const email = a.member?.properties?.email
+            const work = a.properties?.workNumber ? ` · Trabajo ${a.properties.workNumber}` : ''
+            return { value: a._id, label: `${name}${email ? ` (${email})` : ''}${work}` }
+          })
+          return selected && !next.some((o) => o.value === selected.value)
+            ? [selected, ...next]
+            : next
+        })
+      })
+      .catch(() => active && setOptions([]))
+      .finally(() => active && setSearching(false))
+    return () => {
+      active = false
+    }
+    // attendeeId solo se usa para conservar la opción elegida
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, eventId, debouncedSearch])
 
   const send = async () => {
     setSending(true)
     try {
-      const { certificate, event } = await fetchEventOverview(eventId)
-      if (!certificate?.elements.length) throw new Error('El certificado necesita un diseño')
-      const values = certificateSampleValues(event.name, certificate.fields ?? [])
-      const pdf = await renderCertificatePdf(certificate, { ...values, fullName: 'María Fernanda Gómez' })
-      const result = await sendTestEmail(eventId, to.trim(), settings, pdf)
-      notification.success({ message: `Correo de prueba enviado a ${result.to}` })
+      let pdf: Blob | null
+      if (attendeeId) {
+        // Igual que el envío real: adjunta solo si tiene un certificado y no
+        // debe completar su registro
+        const group = await fetchRenderGroup(attendeeId)
+        const item = group.items.find((i) => i.attendee._id === attendeeId)
+        if (!item) throw new Error('No se encontró el certificado del asistente')
+        const attach = group.items.length === 1 && !group.needsRegistration
+        pdf = attach ? await renderCertificatePdf(group.certificate, item.values) : null
+      } else {
+        const { certificate, event } = await fetchEventOverview(eventId)
+        if (!certificate?.elements.length) throw new Error('El certificado necesita un diseño')
+        const values = certificateSampleValues(event.name, certificate.fields ?? [])
+        pdf = await renderCertificatePdf(certificate, {
+          ...values,
+          fullName: 'María Fernanda Gómez',
+        })
+      }
+      const result = await sendTestEmail(eventId, to.trim(), settings, pdf, attendeeId ?? undefined)
+      notification.success({
+        message: `Correo de prueba enviado a ${result.to}${result.attached === false ? ' (sin PDF adjunto)' : ''}`,
+      })
       onClose()
     } catch (err) {
       notification.error({ message: certificateEmailError(err, 'No se pudo enviar la prueba') })
@@ -577,8 +670,24 @@ function TestEmailModal({
     >
       <Stack gap="sm">
         <Text size="xs" c="dimmed">
-          Se envía la versión actual del correo con un PDF de ejemplo adjunto.
+          {attendeeId
+            ? 'Se envía el correo tal como le llegaría a este asistente (nombre, certificados, instrucciones, enlace y PDF), pero solo al correo de prueba. No se marca como enviado.'
+            : 'Se envía la versión actual del correo con datos y PDF de ejemplo. Elige un asistente para probar con sus datos reales.'}
         </Text>
+        <Select
+          label="Datos de"
+          placeholder="Ejemplo (María Fernanda Gómez)"
+          searchable
+          clearable
+          data={options}
+          value={attendeeId}
+          onChange={setAttendeeId}
+          searchValue={search}
+          onSearchChange={setSearch}
+          filter={({ options }) => options}
+          nothingFoundMessage={searching ? 'Buscando…' : 'Sin resultados'}
+          rightSection={searching ? <Loader size={14} /> : undefined}
+        />
         <TextInput
           label="Enviar a"
           placeholder="tucorreo@ejemplo.com"
@@ -596,5 +705,90 @@ function TestEmailModal({
         </Group>
       </Stack>
     </Modal>
+  )
+}
+
+// Modo HTML: el correo completo como código, con {{variables}}
+function HtmlEmailEditor({
+  html,
+  plainText,
+  onChange,
+  onRegenerate,
+}: {
+  html: string
+  plainText: string
+  onChange: (patch: { html?: string; plainText?: string }) => void
+  onRegenerate: () => void
+}) {
+  const [imageUrl, setImageUrl] = useState('')
+  const imageTag = `<img src="${imageUrl}" alt="" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0;">`
+
+  return (
+    <Stack gap="sm">
+      <Text size="xs" c="dimmed">
+        Edita el correo completo. Las variables como {'{{fullName}}'}, {'{{instructions}}'} o{' '}
+        {'{{link}}'} se reemplazan al enviar (el enlace de un botón va en href=&quot;{'{{link}}'}
+        &quot;). Usa estilos en línea: muchos clientes de correo ignoran las hojas de estilo.
+      </Text>
+      <Group gap="xs" justify="flex-end">
+        <Menu position="bottom-end" withinPortal>
+          <Menu.Target>
+            <Button variant="subtle" color="brand" size="xs">
+              Regenerar desde los bloques
+            </Button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Label>Se perderán los cambios hechos en el HTML</Menu.Label>
+            <Menu.Item color="red" onClick={onRegenerate}>
+              Reemplazar el HTML actual
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      </Group>
+      <Textarea
+        label="HTML del correo"
+        value={html}
+        onChange={(e) => onChange({ html: e.currentTarget.value })}
+        autosize
+        minRows={16}
+        maxRows={32}
+        spellCheck={false}
+        styles={{ input: { fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre' } }}
+      />
+      <Stack gap={4}>
+        <ImageUrlInput
+          label="Imagen para usar en el HTML"
+          value={imageUrl}
+          onChange={setImageUrl}
+        />
+        {imageUrl && (
+          <Group gap="xs">
+            <CopyButton value={imageUrl}>
+              {({ copied, copy }) => (
+                <Button size="xs" variant="light" color={copied ? 'green' : 'brand'} onClick={copy}>
+                  {copied ? 'Copiado' : 'Copiar URL'}
+                </Button>
+              )}
+            </CopyButton>
+            <CopyButton value={imageTag}>
+              {({ copied, copy }) => (
+                <Button size="xs" variant="light" color={copied ? 'green' : 'brand'} onClick={copy}>
+                  {copied ? 'Copiado' : 'Copiar etiqueta <img>'}
+                </Button>
+              )}
+            </CopyButton>
+          </Group>
+        )}
+      </Stack>
+      <Textarea
+        label="Versión en texto plano (opcional)"
+        description="Para clientes que no muestran HTML. Si la dejas vacía se genera a partir del HTML."
+        value={plainText}
+        onChange={(e) => onChange({ plainText: e.currentTarget.value })}
+        autosize
+        minRows={3}
+        maxRows={10}
+      />
+    </Stack>
   )
 }

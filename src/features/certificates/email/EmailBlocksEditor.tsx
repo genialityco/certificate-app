@@ -198,6 +198,19 @@ function BlockFields({
     case 'certificate':
       return (
         <Stack gap="xs">
+          <Stack gap={4}>
+            <Text size="sm" fw={500}>
+              Imagen de encabezado (opcional)
+            </Text>
+            <Text size="xs" c="dimmed">
+              Reemplaza la franja de color. Recomendado: 1200 px de ancho o más. Si dejas la
+              etiqueta y el título, aparecen en una franja debajo de la imagen.
+            </Text>
+            <ImageUrlInput
+              value={block.headerImage ?? ''}
+              onChange={(headerImage) => onChange({ headerImage: headerImage || undefined })}
+            />
+          </Stack>
           <Group gap="xs" align="flex-end">
             <TextInput
               label="Etiqueta del encabezado"
@@ -356,14 +369,15 @@ function BlockFields({
   }
 }
 
-function ImageFields({
-  block,
+// URL de imagen con botón para subirla (bloques, encabezado y modo HTML)
+function ImageUrlInput({
+  value,
   onChange,
-  alignControl,
+  label,
 }: {
-  block: Extract<EmailBlock, { type: 'image' }>
-  onChange: (patch: Partial<EmailBlock>) => void
-  alignControl: React.ReactNode
+  value: string
+  onChange: (url: string) => void
+  label?: string
 }) {
   const [uploading, setUploading] = useState(false)
   const resetRef = useRef<() => void>(null)
@@ -372,7 +386,7 @@ function ImageFields({
     if (!file) return
     setUploading(true)
     try {
-      onChange({ url: await uploadImage(file) })
+      onChange(await uploadImage(file))
     } catch {
       notification.error({ message: 'No se pudo subir la imagen' })
     } finally {
@@ -382,27 +396,42 @@ function ImageFields({
   }
 
   return (
+    <Group gap="xs" align="flex-end" wrap="nowrap">
+      <TextInput
+        style={{ flex: 1 }}
+        label={label}
+        placeholder="https://…"
+        value={value}
+        onChange={(e) => onChange(e.currentTarget.value)}
+      />
+      <FileButton onChange={upload} accept="image/png,image/jpeg,image/gif" resetRef={resetRef}>
+        {(props) => (
+          <Button
+            {...props}
+            variant="default"
+            loading={uploading}
+            leftSection={<IconUpload size={14} />}
+          >
+            {value ? 'Cambiar' : 'Subir'}
+          </Button>
+        )}
+      </FileButton>
+    </Group>
+  )
+}
+
+function ImageFields({
+  block,
+  onChange,
+  alignControl,
+}: {
+  block: Extract<EmailBlock, { type: 'image' }>
+  onChange: (patch: Partial<EmailBlock>) => void
+  alignControl: React.ReactNode
+}) {
+  return (
     <Stack gap="xs">
-      <Group gap="xs" align="flex-end" wrap="nowrap">
-        <TextInput
-          style={{ flex: 1 }}
-          placeholder="https://…"
-          value={block.url}
-          onChange={(e) => onChange({ url: e.currentTarget.value })}
-        />
-        <FileButton onChange={upload} accept="image/png,image/jpeg,image/gif" resetRef={resetRef}>
-          {(props) => (
-            <Button
-              {...props}
-              variant="default"
-              loading={uploading}
-              leftSection={<IconUpload size={14} />}
-            >
-              Subir
-            </Button>
-          )}
-        </FileButton>
-      </Group>
+      <ImageUrlInput value={block.url} onChange={(url) => onChange({ url })} />
       <Group gap="xs" align="flex-end">
         {alignControl}
         <NumberInput
@@ -425,3 +454,5 @@ function ImageFields({
     </Stack>
   )
 }
+
+export { ImageUrlInput }

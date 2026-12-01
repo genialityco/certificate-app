@@ -234,6 +234,7 @@ export type EmailBlock =
       closing: string
       signature: string
       headerColor: string
+      headerImage?: string
     }
   | { id: string; type: 'heading'; text: string; align?: EmailAlign; color?: string; size?: number }
   | { id: string; type: 'text'; text: string; align?: EmailAlign; color?: string; size?: number }
@@ -255,6 +256,7 @@ export type EmailBlockType = EmailBlock['type']
 export interface CertificateEmailSettings {
   enabled: boolean
   autoSend: boolean
+  formal: boolean
   subject: string
   preheader: string
   fromName: string
@@ -264,6 +266,10 @@ export interface CertificateEmailSettings {
   fontFamily: string
   blocks: EmailBlock[]
   linkBaseUrl: string
+  // 'html': el correo completo se edita como HTML con variables
+  mode: 'blocks' | 'html'
+  html: string
+  plainText: string
 }
 
 export interface CertificateEmailConfig {

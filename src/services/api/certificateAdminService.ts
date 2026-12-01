@@ -143,31 +143,39 @@ export const fetchEmailConfig = async (eventId: string) => {
 }
 
 export const saveEmailSettings = async (eventId: string, settings: CertificateEmailSettings) => {
-  const { data } = await api.put(`${BASE}/events/${eventId}/email`, { settings }, {
-    headers: adminAuthorization(),
-  })
+  const { data } = await api.put(
+    `${BASE}/events/${eventId}/email`,
+    { settings },
+    {
+      headers: adminAuthorization(),
+    },
+  )
   return data.data as CertificateEmailConfig
 }
 
 export const previewEmail = async (eventId: string, settings: CertificateEmailSettings) => {
   const { data } = await api.post(`${BASE}/events/${eventId}/email/preview`, { settings })
-  return data.data as { subject: string; html: string; text: string }
+  return data.data as { subject: string; html: string; text: string; source: string }
 }
 
 export const sendTestEmail = async (
   eventId: string,
   to: string,
   settings: CertificateEmailSettings,
-  pdf: Blob,
+  // null: correo sin adjunto (varios certificados o registro pendiente)
+  pdf: Blob | null,
+  // Asistente cuyos datos se usan en la prueba
+  attendeeId?: string,
 ) => {
   const form = new FormData()
   form.append('to', to)
   form.append('settings', JSON.stringify(settings))
-  form.append('certificate', pdf, 'Certificado.pdf')
+  if (attendeeId) form.append('attendeeId', attendeeId)
+  if (pdf) form.append('certificate', pdf, 'Certificado.pdf')
   const { data } = await api.post(`${BASE}/events/${eventId}/email/test`, form, {
     headers: { ...adminAuthorization(), 'Content-Type': 'multipart/form-data' },
   })
-  return data.data as { to: string }
+  return data.data as { to: string; recipient?: string; attached?: boolean }
 }
 
 export const fetchEventEmailRecipients = async (
