@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import {
   Alert,
+  Anchor,
   Button,
   Card,
   Checkbox,
@@ -58,7 +59,8 @@ export function DownloadLanding() {
     }
   }
 
-  const name = formatPersonName(group?.member?.properties.fullName)
+  const fullName = group?.member?.properties.fullName?.trim()
+  const name = fullName ? formatPersonName(fullName) : ''
   const ready = group && !group.needsRegistration && !group.missingIdNumber
 
   return (
@@ -98,6 +100,11 @@ export function DownloadLanding() {
             <>
               Ya puedes entrar a la app de ACHO con tu correo <b>{registered.loginEmail}</b> y tu
               número de identificación como contraseña. Allí también verás tus certificados.
+            </>
+          ) : registered.hasAccount === false ? (
+            <>
+              Tus certificados quedaron junto a tus registros anteriores en ACHO. Ya puedes
+              descargarlos aquí.
             </>
           ) : (
             <>
@@ -181,8 +188,8 @@ function RegistrationForm({
             </Text>
             <Text size="sm" c="dimmed" ta="center">
               {count > 1 ? `Tus ${count} certificados están listos.` : 'Tu certificado está listo.'}{' '}
-              Para descargarlo completa estos datos. Con tu correo y tu número de identificación
-              podrás entrar a la app de ACHO.
+              Para {count > 1 ? 'descargarlos' : 'descargarlo'} completa estos datos. Con tu correo
+              y tu número de identificación podrás entrar a la app de ACHO.
             </Text>
           </Stack>
           <TextInput label="Correo electrónico" value={props.email ?? ''} disabled />
@@ -245,8 +252,12 @@ function RegistrationForm({
             onChange={(e) => setConsent(e.currentTarget.checked)}
             label={
               <Text size="xs">
-                {group.registration?.consentLabel ||
-                  'Autorizo a ACHO para el tratamiento de mis datos personales.'}
+                <ConsentLabel
+                  text={
+                    group.registration?.consentLabel ||
+                    'Autorizo a ACHO para el tratamiento de mis datos personales.'
+                  }
+                />
               </Text>
             }
           />
@@ -257,11 +268,37 @@ function RegistrationForm({
             loading={saving}
             disabled={!fullName || !idNumber || !confirm || mismatch || !specialty || !consent}
           >
-            Registrarme y ver mi certificado
+            {count > 1 ? 'Registrarme y ver mis certificados' : 'Registrarme y ver mi certificado'}
           </Button>
         </Stack>
       </form>
     </Card>
+  )
+}
+
+// Igual que el registro de la app de ACHO: el "AQUÍ" del texto de la
+// organización abre la política de tratamiento de datos
+const PRIVACY_POLICY_URL = 'https://acho.com.co/proteccion-de-datos/'
+
+function ConsentLabel({ text }: { text: string }) {
+  const marker = 'AQUÍ'
+  const index = text.indexOf(marker)
+  if (index === -1) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, index)}
+      <Anchor
+        href={PRIVACY_POLICY_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        size="xs"
+        // Que el clic abra la política sin marcar la casilla
+        onClick={(e) => e.stopPropagation()}
+      >
+        {marker}
+      </Anchor>
+      {text.slice(index + marker.length)}
+    </>
   )
 }
 

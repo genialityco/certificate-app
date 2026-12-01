@@ -198,6 +198,8 @@ export type RegistrationResult = RenderGroup & {
   // Correo con el que entra a la app (enmascarado si se unió a otra cuenta)
   loginEmail: string
   mergedAttendeeId?: string
+  // false: se unió a un miembro que no tiene cuenta en la app
+  hasAccount?: boolean
 }
 
 // Arma el RenderData de un item para reutilizar render y descarga
