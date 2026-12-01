@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import {
@@ -133,7 +133,13 @@ function RegistrationForm({
   const [error, setError] = useState<string | null>(null)
 
   const mismatch = Boolean(confirm) && cleanId(confirm) !== cleanId(idNumber)
-  const specialties = group.registration?.specialties ?? []
+  // El Select de Mantine falla con opciones repetidas: se limpian espacios, vacíos y duplicados.
+  const specialties = useMemo(
+    () => [
+      ...new Set((group.registration?.specialties ?? []).map((s) => s.trim()).filter(Boolean)),
+    ],
+    [group.registration?.specialties],
+  )
   const count = group.items.length
 
   const submit = async (event: FormEvent) => {
