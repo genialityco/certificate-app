@@ -297,7 +297,10 @@ function EventEmailEditor({
                 />
                 <Group gap="xs" mt={4}>
                   <Badge variant="light" color="gray">
-                    {config.stats.total} con certificado
+                    {config.stats.total} personas
+                    {config.stats.certificates && config.stats.certificates !== config.stats.total
+                      ? ` · ${config.stats.certificates} certificados`
+                      : ''}
                   </Badge>
                   <Badge variant="light" color="green">
                     {config.stats.sent} enviados
@@ -563,8 +566,8 @@ function ConfirmSend({
     <Stack gap="md">
       <Text size="sm">
         {scope === 'all'
-          ? `Se reenviará el PDF a las ${count.toLocaleString('es-CO')} personas con certificado.`
-          : `Se enviará el PDF a ${count.toLocaleString('es-CO')} personas que aún no lo han recibido.`}{' '}
+          ? `Se reenviará el correo a las ${count.toLocaleString('es-CO')} personas con certificado (un correo por persona).`
+          : `Se enviará un correo a cada una de las ${count.toLocaleString('es-CO')} personas que aún no lo han recibido.`}{' '}
         Las personas sin correo válido se omiten. Mantén la pestaña abierta durante el envío.
       </Text>
       <Group justify="flex-end">

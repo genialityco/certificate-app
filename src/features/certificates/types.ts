@@ -285,7 +285,8 @@ export interface CertificateEmailConfig {
     'preheader' | 'backgroundColor' | 'contentBackgroundColor' | 'blocks'
   >
   variables: CertificateField[]
-  stats: { total: number; sent: number; failed: number; pending: number }
+  // total, sent, failed y pending cuentan personas (un correo cada una)
+  stats: { total: number; sent: number; failed: number; pending: number; certificates?: number }
 }
 
 export type CertificateEmailMode = 'manual' | 'auto' | 'pending' | 'all'
