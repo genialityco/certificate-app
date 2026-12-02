@@ -58,6 +58,7 @@ async function renderCertificatePdf(
 async function emailAttendeeCertificate(
   attendeeId: string,
   mode: CertificateEmailMode = 'manual',
+  attachPdf?: boolean,
 ): Promise<CertificateEmailResult> {
   const group = await fetchRenderGroup(attendeeId)
   const item = group.items.find((i) => i.attendee._id === attendeeId)
@@ -67,9 +68,11 @@ async function emailAttendeeCertificate(
   if (!group.member?.properties.email) {
     return { status: 'skipped', reason: 'El miembro no tiene un correo válido' }
   }
-  // Con varios certificados (uno por trabajo) o registro pendiente el correo
-  // va sin adjunto: la persona los descarga desde el enlace
-  const attach = group.items.length === 1 && !group.needsRegistration
+  const eventId = group.event?._id ?? item.attendee.eventId
+  const wantsPdf = attachPdf ?? Boolean((await fetchEmailConfig(eventId)).settings.attachPdf)
+  // Sin la opción de adjuntar, o con varios certificados (uno por trabajo) o
+  // registro pendiente, el correo lleva solo el enlace de descarga
+  const attach = wantsPdf && group.items.length === 1 && !group.needsRegistration
   const pdf = attach ? await renderCertificatePdf(group.certificate, item.values) : null
   return sendAttendeeEmail(attendeeId, item.attendee.memberId, pdf, mode)
 }
@@ -120,6 +123,7 @@ async function processBatch(
   })
 
   try {
+    const attachPdf = Boolean((await fetchEmailConfig(eventId)).settings.attachPdf)
     let after: string | undefined
     do {
       const page: { ids: string[]; next?: string } = attendeeIds
@@ -131,7 +135,7 @@ async function processBatch(
           throw new Error('La sesión expiró. Vuelve a ingresar y envía los pendientes.')
         }
         try {
-          const result = await emailAttendeeCertificate(id, mode)
+          const result = await emailAttendeeCertificate(id, mode, attachPdf)
           totals[result.status]++
           if (result.status === 'failed') firstError ??= result.error
         } catch (error) {

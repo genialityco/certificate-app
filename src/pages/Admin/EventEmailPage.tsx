@@ -283,7 +283,7 @@ function EventEmailEditor({
                 <Switch
                   color="brand"
                   label="Enviar automáticamente al crear el certificado"
-                  description="Envía el PDF al inscribir asistentes y procesa los pendientes al activar esta opción"
+                  description="Envía el correo al inscribir asistentes y procesa los pendientes al activar esta opción"
                   checked={settings.autoSend}
                   disabled={!settings.enabled}
                   onChange={(e) => set('autoSend', e.currentTarget.checked)}
@@ -294,6 +294,13 @@ function EventEmailEditor({
                   description="El saludo y las variables {{certificatesLabel}} e {{instructions}} se escriben de usted"
                   checked={Boolean(settings.formal)}
                   onChange={(e) => set('formal', e.currentTarget.checked)}
+                />
+                <Switch
+                  color="brand"
+                  label="Adjuntar el certificado en PDF"
+                  description="Apagado: el correo lleva solo el enlace para descargar. Encendido: adjunta el PDF a quien tiene un solo certificado y sus datos completos"
+                  checked={Boolean(settings.attachPdf)}
+                  onChange={(e) => set('attachPdf', e.currentTarget.checked)}
                 />
                 <Group gap="xs" mt={4}>
                   <Badge variant="light" color="gray">
@@ -635,7 +642,9 @@ function TestEmailModal({
     setSending(true)
     try {
       let pdf: Blob | null
-      if (attendeeId) {
+      if (!settings.attachPdf) {
+        pdf = null
+      } else if (attendeeId) {
         // Igual que el envío real: adjunta solo si tiene un certificado y no
         // debe completar su registro
         const group = await fetchRenderGroup(attendeeId)

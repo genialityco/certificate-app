@@ -259,6 +259,8 @@ export interface CertificateEmailSettings {
   enabled: boolean
   autoSend: boolean
   formal: boolean
+  // false: el correo lleva solo el enlace de descarga
+  attachPdf?: boolean
   subject: string
   preheader: string
   fromName: string
